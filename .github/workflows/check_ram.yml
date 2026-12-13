@@ -12,32 +12,25 @@ jobs:
   check-ram:
     runs-on: ubuntu-latest
     steps:
-      - name: Récupérer le dépôt
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Installer Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: Installer les dépendances et Chromium
-        run: |
-          pip install -r requirements.txt
-          playwright install chromium
-          playwright install-deps chromium
+      - name: Installer requests
+        run: pip install -r requirements.txt
 
       - name: Lancer le bot
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: python bot.py
 
-      - name: Sauvegarder l'historique des prix
+      - name: Sauvegarder les deals vus
         run: |
-          if [ -f prices.json ]; then
-            git config user.name "RAM Price Bot"
+          if [ -f seen.json ]; then
+            git config user.name "RAM Bot"
             git config user.email "bot@users.noreply.github.com"
-            git add prices.json
-            git diff --quiet && git diff --staged --quiet || (git commit -m "Update RAM prices" && git push)
-          else
-            echo "Aucun fichier prices.json généré."
+            git add seen.json
+            git diff --quiet && git diff --staged --quiet || (git commit -m "Update seen deals" && git push)
           fi
