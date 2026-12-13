@@ -1,95 +1,72 @@
 import json
 import os
-import re
+import xml.etree.ElementTree as ET
 import requests
-from playwright.sync_api import sync_playwright
 
 WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL")
-HISTORY_FILE = "prices.json"
+RSS_URL = "https://www.dealabs.com/rss/groupe/memoire-ram"
+SEEN_FILE = "seen.json"
+KEYWORDS = ["ddr4", "ddr5", "2x8", "2x16", "16 go", "32 go", "16go", "32go"]
 
-TARGETS = {
-    "DDR4 2x8 Go": "https://www.idealo.fr/cat/4812F1748801-2135562-102006944/memoire-ram.html?sortKey=minPrice",
-    "DDR4 2x16 Go": "https://www.idealo.fr/cat/4812F1748801-2135564-102006944/memoire-ram.html?sortKey=minPrice",
-    "DDR5 2x8 Go": "https://www.idealo.fr/cat/4812F102006944-102203667-2135562/memoire-ram.html?sortKey=minPrice",
-    "DDR5 2x16 Go": "https://www.idealo.fr/cat/4812F102006944-102203667-2135564/memoire-ram.html?sortKey=minPrice",
-}
-
-def load_history():
-    if os.path.exists(HISTORY_FILE):
-        with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+def load_seen():
+    if os.path.exists(SEEN_FILE):
+        with open(SEEN_FILE, "r", encoding="utf-8") as f:
             return json.load(f)
-    return {}
+    return []
 
-def save_history(data):
-    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+def save_seen(seen):
+    with open(SEEN_FILE, "w", encoding="utf-8") as f:
+        json.dump(seen[-100:], f, indent=2)
 
-def parse_price(text):
-    match = re.search(r"(\d+[\s\u00a0]?\d*,\d{2})\s*€", text)
-    if not match:
-        return None
-    cleaned = match.group(1).replace(" ", "").replace("\u00a0", "").replace(",", ".")
-    return float(cleaned)
-
-def send_discord_alert(category, name, new_price, old_price, link):
+def send_discord(title, link):
     if not WEBHOOK_URL:
-        print("DISCORD_WEBHOOK_URL manquant.")
+        print("ERREUR : DISCORD_WEBHOOK_URL est vide ou manquant.")
         return
-
-    diff_text = (
-        f"~~{old_price:.2f} €~~ → **{new_price:.2f} €** (-{old_price - new_price:.2f} €)"
-        if old_price
-        else f"**{new_price:.2f} €** (premier relevé)"
-    )
-
     payload = {
         "embeds": [
             {
-                "title": f"📉 Baisse de prix RAM : {category}",
-                "description": f"**{name}**\n\nPrix : {diff_text}\n[Voir l'offre sur Idealo]({link})",
-                "color": 3066993,
+                "title": f"🔥 Bon plan RAM : {title}",
+                "url": link,
+                "color": 3066993
             }
         ]
     }
-    resp = requests.post(WEBHOOK_URL, json=payload, timeout=10)
-    print(f"[{category}] Envoi Discord : HTTP {resp.status_code}")
+    r = requests.post(WEBHOOK_URL, json=payload, timeout=10)
+    print(f"Envoi Discord ({r.status_code}) : {title}")
 
-def check_prices():
-    history = load_history()
-    updated = False
+def main():
+    seen = load_seen()
+    first_run = len(seen) == 0
 
-    with sync_playwright() as p:
-        # Options pour masquer l'automatisation auprès des sites
-        browser = p.chromium.launch(
-            headless=True,
-            args=["--disable-blink-features=AutomationControlled"]
-        )
-        context = browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-            locale="fr-FR",
-            viewport={"width": 1920, "height": 1080},
-        )
-        page = context.new_page()
-        page.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    resp = requests.get(RSS_URL, headers=headers, timeout=15)
+    print(f"Statut Dealabs : HTTP {resp.status_code}")
+    resp.raise_for_status()
 
-        for category, url in TARGETS.items():
-            try:
-                page.goto(url, wait_until="domcontentloaded", timeout=30000)
-                page.wait_for_timeout(4000)
+    root = ET.fromstring(resp.content)
+    items = root.findall(".//item")
+    sent_count = 0
 
-                # Teste plusieurs sélecteurs possibles pour les cartes produits Idealo
-                selectors = [
-                    "[data-testid='resultItem']",
-                    ".sr-resultList__item",
-                    "div[class*='resultItem']",
-                    "li[class*='resultList']"
-                ]
-                first_card = None
-                for sel in selectors:
-                    loc = page.locator(sel).first
-                    if loc.count() > 0:
-                        first_card = loc
-                        break
+    for item in items:
+        title = item.findtext("title", "")
+        link = item.findtext("link", "")
 
-                if not first_card:
-                    print(f"[{category}] Aucun produit
+        if link in seen:
+            continue
+
+        if any(kw in title.lower() for kw in KEYWORDS):
+            send_discord(title, link)
+            seen.append(link)
+            sent_count += 1
+            # Au 1er lancement, on envoie max 3 deals pour tester sans spammer
+            if first_run and sent_count >= 3:
+                break
+
+    if sent_count > 0:
+        save_seen(seen)
+        print(f"{sent_count} nouvelle(s) alerte(s) envoyée(s).")
+    else:
+        print("Aucun nouveau bon plan RAM pour le moment.")
+
+if __name__ == "__main__":
+    main()
