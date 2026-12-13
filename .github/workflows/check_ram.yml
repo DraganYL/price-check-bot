@@ -2,11 +2,11 @@ name: Surveillance Prix RAM
 
 on:
   schedule:
-    - cron: '0 8 * * *' # Tous les jours à 8h00 UTC (9h00 hiver / 10h00 été en France)
-  workflow_dispatch:    # Permet de lancer le bot manuellement pour tester
+    - cron: '0 * * * *'
+  workflow_dispatch:
 
 permissions:
-  contents: write       # Autorise le bot à sauvegarder prices.json dans le dépôt
+  contents: write
 
 jobs:
   check-ram:
@@ -31,7 +31,7 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: python bot.py
 
-    - name: Sauvegarder l'historique des prix
+      - name: Sauvegarder l'historique des prix
         run: |
           if [ -f prices.json ]; then
             git config user.name "RAM Price Bot"
