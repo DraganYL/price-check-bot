@@ -4,9 +4,14 @@ import xml.etree.ElementTree as ET
 import requests
 
 WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL")
-RSS_URL = "https://www.dealabs.com/rss/groupe/memoire-ram"
+RSS_URLS = [
+    "https://www.dealabs.com/rss/groupe/ram",
+    "https://www.dealabs.com/rss/groupe/composants-pc",
+    "https://www.dealabs.com/rss/nouveaux",
+    "https://www.dealabs.com/rss/hot",
+]
 SEEN_FILE = "seen.json"
-KEYWORDS = ["ddr4", "ddr5", "2x8", "2x16", "16 go", "32 go", "16go", "32go"]
+KEYWORDS = ["ddr4", "ddr5", "2x8", "2x16", "ram ", " ram", "mémoire vive", "barrette"]
 
 def load_seen():
     if os.path.exists(SEEN_FILE):
@@ -37,30 +42,35 @@ def send_discord(title, link):
 def main():
     seen = load_seen()
     first_run = len(seen) == 0
-
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-    resp = requests.get(RSS_URL, headers=headers, timeout=15)
-    print(f"Statut Dealabs : HTTP {resp.status_code}")
-    resp.raise_for_status()
-
-    root = ET.fromstring(resp.content)
-    items = root.findall(".//item")
     sent_count = 0
 
-    for item in items:
-        title = item.findtext("title", "")
-        link = item.findtext("link", "")
+    for url in RSS_URLS:
+        try:
+            resp = requests.get(url, headers=headers, timeout=15)
+            print(f"{url} -> HTTP {resp.status_code}")
+            if resp.status_code != 200:
+                continue
 
-        if link in seen:
-            continue
+            root = ET.fromstring(resp.content)
+            for item in root.findall(".//item"):
+                title = item.findtext("title", "")
+                link = item.findtext("link", "")
 
-        if any(kw in title.lower() for kw in KEYWORDS):
-            send_discord(title, link)
-            seen.append(link)
-            sent_count += 1
-            # Au 1er lancement, on envoie max 3 deals pour tester sans spammer
-            if first_run and sent_count >= 3:
-                break
+                if link in seen:
+                    continue
+
+                if any(kw in title.lower() for kw in KEYWORDS):
+                    send_discord(title, link)
+                    seen.append(link)
+                    sent_count += 1
+                    if first_run and sent_count >= 3:
+                        break
+        except Exception as e:
+            print(f"Erreur sur {url} : {e}")
+
+        if first_run and sent_count >= 3:
+            break
 
     if sent_count > 0:
         save_seen(seen)
