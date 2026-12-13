@@ -1,1 +1,39 @@
+name: Surveillance Prix RAM
 
+on:
+  schedule:
+    - cron: '0 8 * * *' # Tous les jours à 8h00 UTC (9h00 hiver / 10h00 été en France)
+  workflow_dispatch:    # Permet de lancer le bot manuellement pour tester
+
+permissions:
+  contents: write       # Autorise le bot à sauvegarder prices.json dans le dépôt
+
+jobs:
+  check-ram:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Installer les dépendances et Chromium
+        run: |
+          pip install -r requirements.txt
+          playwright install chromium
+          playwright install-deps chromium
+
+      - name: Lancer le bot
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python bot.py
+
+      - name: Sauvegarder l'historique des prix
+        run: |
+          git config user.name "RAM Price Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add prices.json
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Update RAM prices" && git push)
