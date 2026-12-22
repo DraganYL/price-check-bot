@@ -19,12 +19,12 @@ RSS_URLS = [
 # Catégories : (Nom affiché, Couleur Discord, Liste de mots-clés)
 CATEGORIES = [
     (
-        "🎮 Carte Graphique",
+        "🎮 CPU",
         15158332,  # Rouge
         ["rtx ", "rx 6", "rx 7", "rx 9", "radeon", "geforce", "carte graphique", "gpu"],
     ),
     (
-        "🧠 Processeur",
+        "🧠 GPU",
         3447003,  # Bleu
         ["ryzen", "intel core", "i5-", "i7-", "i9-", "core ultra", "processeur", "cpu"],
     ),
